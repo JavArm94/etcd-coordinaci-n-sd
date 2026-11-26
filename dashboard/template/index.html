@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>etcd monitor - Liquidación de pagos</title>
+    <style>
+      :root {
+        --bg: #f4f5f7;
+        --surface: #ffffff;
+        --border: #d8dde6;
+        --border-subtle: #ebedf0;
+        --text: #172b4d;
+        --muted: #5e6c84;
+        --green: #147d3f;
+        --green-bg: #e3fcef;
+        --red: #bf2600;
+        --red-bg: #ffebe6;
+        --blue: #0052cc;
+        --blue-bg: #deebff;
+        --amber: #974f0c;
+        --amber-bg: #fffae6;
+        --mono:
+          ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        --sans:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+          Arial, sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        font-size: 14px;
+        line-height: 1.45;
+      }
+
+      header {
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        padding: 12px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+      }
+      .brand h1 {
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .brand span {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .header-meta {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-family: var(--mono);
+        font-size: 11px;
+        font-weight: 600;
+        padding: 3px 8px;
+        border-radius: 3px;
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+      }
+
+      .tag-ok {
+        background: var(--green-bg);
+        color: var(--green);
+      }
+      .tag-err {
+        background: var(--red-bg);
+        color: var(--red);
+      }
+      .tag-blue {
+        background: var(--blue-bg);
+        color: var(--blue);
+      }
+      .tag-warn {
+        background: var(--amber-bg);
+        color: var(--amber);
+      }
+      .tag-neutral {
+        background: #ebecf0;
+        color: #42526e;
+      }
+
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        display: inline-block;
+      }
+      .dot-ok {
+        background: var(--green);
+      }
+      .dot-err {
+        background: var(--red);
+      }
+      .dot-blue {
+        background: var(--blue);
+      }
+
+      main {
+        max-width: 1140px;
+        margin: 20px auto;
+        padding: 0 20px 32px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .panel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+      }
+
+      .panel-header {
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--border-subtle);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .panel-title {
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+      }
+
+      .panel-key {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      th {
+        text-align: left;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: var(--muted);
+        padding: 8px 16px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: #fafbfc;
+      }
+
+      td {
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--border-subtle);
+        font-size: 13px;
+      }
+      tr:last-child td {
+        border-bottom: none;
+      }
+      tr.row-down {
+        background: #fff8f6;
+      }
+
+      .mono {
+        font-family: var(--mono);
+        font-variant-numeric: tabular-nums;
+      }
+      .strong {
+        font-weight: 600;
+      }
+
+      .workers-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+        padding: 14px 16px;
+      }
+
+      .worker-card {
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--border);
+        border-radius: 3px;
+        padding: 12px 14px;
+        background: var(--surface);
+      }
+
+      .worker-card.leader {
+        border-left-color: var(--blue);
+        background: #f7faff;
+      }
+      .worker-card.standby {
+        border-left-color: var(--green);
+      }
+      .worker-card.offline {
+        border-left-color: var(--red);
+        background: #fff8f6;
+      }
+
+      .worker-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+      .worker-id {
+        font-family: var(--mono);
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .worker-meta {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .bottom-grid {
+        display: grid;
+        grid-template-columns: 340px 1fr;
+        gap: 20px;
+      }
+      .kv-list {
+        padding: 12px 16px;
+      }
+
+      .kv-row {
+        display: flex;
+        justify-content: space-between;
+        padding: 7px 0;
+        border-bottom: 1px solid var(--border-subtle);
+        font-size: 13px;
+      }
+
+      .kv-row:last-child {
+        border-bottom: none;
+      }
+      .kv-label {
+        color: var(--muted);
+      }
+
+      .log-box {
+        padding: 8px 16px;
+        max-height: 230px;
+        overflow-y: auto;
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+
+      .log-line {
+        padding: 5px 0;
+        border-bottom: 1px solid var(--border-subtle);
+        display: flex;
+        gap: 10px;
+        align-items: baseline;
+      }
+
+      .log-line:last-child {
+        border-bottom: none;
+      }
+      .log-ts {
+        color: var(--muted);
+        flex-shrink: 0;
+      }
+      .log-lvl {
+        font-weight: 600;
+        width: 44px;
+        flex-shrink: 0;
+      }
+      .lvl-ok {
+        color: var(--green);
+      }
+      .lvl-error {
+        color: var(--red);
+      }
+      .lvl-info {
+        color: var(--blue);
+      }
+      .lvl-warn {
+        color: var(--amber);
+      }
+
+      @media (max-width: 820px) {
+        .workers-grid {
+          grid-template-columns: 1fr;
+        }
+        .bottom-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <h1>Motor de Liquidación de Pagos</h1>
+      </div>
+      <div class="header-meta">
+        <span id="quorum-badge" class="tag tag-neutral">Conectando</span>
+      </div>
+    </header>
+
+    <main>
+      <!-- cluster etcd -->
+      <section class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Clúster etcd — Consenso Raft</span>
+          <span class="panel-key">puerto cliente :2379</span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Nodo</th>
+              <th>Estado</th>
+              <th>Rol Raft</th>
+              <th>Term</th>
+              <th>Raft Index</th>
+            </tr>
+          </thead>
+          <tbody id="etcd-tbody"></tbody>
+        </table>
+      </section>
+
+      <!-- workers -->
+      <section class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Procesadores de Pagos (Workers)</span>
+          <span class="panel-key">/pagos/eleccion/lider</span>
+        </div>
+        <div id="workers-grid" class="workers-grid"></div>
+      </section>
+
+      <!-- ultimo lote y eventos -->
+      <div class="bottom-grid">
+        <section class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Último Lote Liquidado</span>
+            <span class="panel-key">/pagos/ultimo_lote</span>
+          </div>
+          <div id="ultimo-lote" class="kv-list">
+            <span style="color: var(--muted); font-size: 13px"
+              >Esperando datos...</span
+            >
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Registro de Eventos</span>
+            <span class="panel-key">polling 1s</span>
+          </div>
+          <div id="eventos-list" class="log-box">
+            <span style="color: var(--muted)">Sin eventos registrados.</span>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      // pide el estado al backend cada 1s y actualiza la vista
+      async function actualizar() {
+        try {
+          const res = await fetch("/api/estado");
+          const data = await res.json();
+
+          // badge de quorum
+          const badge = document.getElementById("quorum-badge");
+          if (data.quorum) {
+            badge.className = "tag tag-ok";
+            badge.innerHTML = `<span class="dot dot-ok"></span> Quórum OK (${data.online_etcd_count}/3)`;
+          } else {
+            badge.className = "tag tag-err";
+            badge.innerHTML = `<span class="dot dot-err"></span> Sin Quórum (${data.online_etcd_count}/3) — Bloqueado`;
+          }
+
+          // tabla de nodos etcd
+          document.getElementById("etcd-tbody").innerHTML = data.nodes
+            .map(
+              (n) => `
+          <tr class="${n.online ? "" : "row-down"}">
+            <td class="mono strong">${n.name}</td>
+            <td>
+              <span class="tag ${n.online ? "tag-ok" : "tag-err"}">
+                <span class="dot ${n.online ? "dot-ok" : "dot-err"}"></span>
+                ${n.online ? "ONLINE" : "CAÍDO"}
+              </span>
+            </td>
+            <td>
+              ${
+                !n.online
+                  ? '<span style="color: var(--muted)">Sin respuesta</span>'
+                  : n.is_raft_leader
+                    ? '<span class="tag tag-warn">Líder Raft</span>'
+                    : '<span class="tag tag-neutral">Seguidor</span>'
+              }
+            </td>
+            <td class="mono">${n.raft_term}</td>
+            <td class="mono">${n.raft_index}</td>
+          </tr>
+        `,
+            )
+            .join("");
+
+          // tarjetas de workers
+          document.getElementById("workers-grid").innerHTML = data.workers
+            .map((w) => {
+              const cardCls =
+                w.role === "LÍDER"
+                  ? "leader"
+                  : w.role === "STANDBY"
+                    ? "standby"
+                    : "offline";
+              const tagCls =
+                w.role === "LÍDER"
+                  ? "tag-blue"
+                  : w.role === "STANDBY"
+                    ? "tag-neutral"
+                    : "tag-err";
+              const dotCls =
+                w.role === "LÍDER"
+                  ? "dot-blue"
+                  : w.role === "STANDBY"
+                    ? "dot-ok"
+                    : "dot-err";
+              return `
+            <div class="worker-card ${cardCls}">
+              <div class="worker-top">
+                <span class="worker-id">${w.id}</span>
+                <span class="tag ${tagCls}"><span class="dot ${dotCls}"></span>${w.role}</span>
+              </div>
+              <div class="worker-meta">
+                Endpoint etcd: <span class="mono strong" style="color: var(--text)">${w.etcd_node}:2379</span>
+              </div>
+            </div>
+          `;
+            })
+            .join("");
+
+          // ultimo lote
+          const loteDiv = document.getElementById("ultimo-lote");
+          if (data.ultimo_lote) {
+            const l = data.ultimo_lote;
+            loteDiv.innerHTML = `
+            <div class="kv-row">
+              <span class="kv-label">Lote ID</span>
+              <span class="mono strong">#${l.lote_id}</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-label">Monto</span>
+              <span class="mono strong">$${Number(l.monto_ars).toLocaleString("es-AR", { minimumFractionDigits: 2 })} ARS</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-label">Procesado por</span>
+              <span class="mono">${l.procesado_por}</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-label">Nodo etcd</span>
+              <span class="mono">${l.nodo_etcd}</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-label">Timestamp</span>
+              <span class="mono">${l.timestamp}</span>
+            </div>
+          `;
+          }
+
+          // historial de eventos
+          const labels = { ok: "OK", error: "ERR", info: "INFO", warn: "WARN" };
+          document.getElementById("eventos-list").innerHTML =
+            data.eventos
+              .map(
+                (e) => `
+          <div class="log-line">
+            <span class="log-ts">${e.ts}</span>
+            <span class="log-lvl lvl-${e.tipo}">${labels[e.tipo] || "LOG"}</span>
+            <span>${e.mensaje}</span>
+          </div>
+        `,
+              )
+              .join("") ||
+            '<span style="color: var(--muted);">Sin eventos registrados.</span>';
+        } catch (err) {
+          console.error(err);
+        }
+      }
+
+      actualizar();
+      setInterval(actualizar, 1000);
+    </script>
+  </body>
+</html>

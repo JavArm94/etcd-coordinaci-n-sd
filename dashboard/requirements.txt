@@ -1,0 +1,4 @@
+flask==3.0.3
+# Cliente etcd v3 + versión compatible de protobuf
+etcd3==0.12.0
+protobuf==3.20.3

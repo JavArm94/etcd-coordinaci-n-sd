@@ -1,0 +1,4 @@
+# Cliente oficial/comunitario para etcd v3 sobre gRPC
+etcd3==0.12.0
+# Se fija protobuf en 3.20.3 para evitar incompatibilidades conocidas con etcd3==0.12.0
+protobuf==3.20.3
